@@ -1,0 +1,6 @@
+{
+  "name": "UNICA — Gestión Financiera Comunitaria",
+  "description": "Sistema integral de gestión financiera, acciones, préstamos, caja mensual, conciliación, utilidades y liquidación anual para organizaciones comunitarias de crédito y ahorro (UNICA).",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

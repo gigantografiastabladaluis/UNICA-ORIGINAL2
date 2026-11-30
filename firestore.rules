@@ -1,0 +1,1203 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net: Deny all access unless explicitly matched below
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Primitive Helpers ---
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isEmailVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isEmailVerified() && request.auth.token.email == 'gigantografiastablada@gmail.com';
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidStr(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isOrgOwner(orgId) {
+      return isEmailVerified() &&
+        exists(/databases/$(database)/documents/organizations/$(orgId)) &&
+        get(/databases/$(database)/documents/organizations/$(orgId)).data.ownerUid == request.auth.uid;
+    }
+
+    function isValidTimestampsCreate(data) {
+      return data.createdAt == request.time && data.updatedAt == request.time;
+    }
+
+    function isValidTimestampsUpdate(data) {
+      return data.createdAt == existing().createdAt &&
+        data.updatedAt == request.time &&
+        data.ownerUid == existing().ownerUid;
+    }
+
+    function isValidPaymentMethod(val) {
+      return val in ['efectivo', 'transferencia', 'digital'];
+    }
+
+    function isValidRole(val) {
+      return val in ['presidente', 'tesorero', 'secretario'];
+    }
+
+    function isValidPortalId(id) {
+      return id is string && id.size() == 64 && id.matches('^[0-9a-f]{64}$');
+    }
+
+    function isValidPortalVisibility(vis) {
+      return vis is map &&
+        vis.keys().hasAll([
+          'show_kpi_shares', 'show_kpi_share_capital', 'show_kpi_loan_debt',
+          'show_kpi_fines', 'show_kpi_final_debt', 'show_section_resumen',
+          'show_section_acciones', 'show_section_prestamos', 'show_section_pagos',
+          'show_section_asistencia'
+        ]) &&
+        vis.keys().hasOnly([
+          'show_kpi_shares', 'show_kpi_share_capital', 'show_kpi_loan_debt',
+          'show_kpi_fines', 'show_kpi_final_debt', 'show_section_resumen',
+          'show_section_acciones', 'show_section_prestamos', 'show_section_pagos',
+          'show_section_asistencia',
+          'show_resumen_info_strip', 'show_resumen_projection_3m',
+          'show_acciones_monthly', 'show_acciones_history',
+          'show_prestamos_summary', 'show_prestamos_carryover_12m',
+          'show_prestamos_opening_schedule', 'show_prestamos_schedules',
+          'show_prestamos_requests',
+          'show_pagos_summary', 'show_pagos_history',
+          'show_asistencia_liquidation', 'show_asistencia_attendance'
+        ]) &&
+        vis.show_kpi_shares is bool &&
+        vis.show_kpi_share_capital is bool &&
+        vis.show_kpi_loan_debt is bool &&
+        vis.show_kpi_fines is bool &&
+        vis.show_kpi_final_debt is bool &&
+        vis.show_section_resumen is bool &&
+        vis.show_section_acciones is bool &&
+        vis.show_section_prestamos is bool &&
+        vis.show_section_pagos is bool &&
+        vis.show_section_asistencia is bool &&
+        (!('show_resumen_info_strip' in vis) || vis.show_resumen_info_strip is bool) &&
+        (!('show_resumen_projection_3m' in vis) || vis.show_resumen_projection_3m is bool) &&
+        (!('show_acciones_monthly' in vis) || vis.show_acciones_monthly is bool) &&
+        (!('show_acciones_history' in vis) || vis.show_acciones_history is bool) &&
+        (!('show_prestamos_summary' in vis) || vis.show_prestamos_summary is bool) &&
+        (!('show_prestamos_carryover_12m' in vis) || vis.show_prestamos_carryover_12m is bool) &&
+        (!('show_prestamos_opening_schedule' in vis) || vis.show_prestamos_opening_schedule is bool) &&
+        (!('show_prestamos_schedules' in vis) || vis.show_prestamos_schedules is bool) &&
+        (!('show_prestamos_requests' in vis) || vis.show_prestamos_requests is bool) &&
+        (!('show_pagos_summary' in vis) || vis.show_pagos_summary is bool) &&
+        (!('show_pagos_history' in vis) || vis.show_pagos_history is bool) &&
+        (!('show_asistencia_liquidation' in vis) || vis.show_asistencia_liquidation is bool) &&
+        (!('show_asistencia_attendance' in vis) || vis.show_asistencia_attendance is bool);
+    }
+
+    function isValidMemberPortal(data) {
+      return data.keys().hasAll([
+          'ownerUid', 'portal_id', 'content_hash', 'member_id', 'organization_name',
+          'organization_logo_url', 'cycle_year', 'cycle_status', 'share_value_cents',
+          'monthly_min_shares', 'monthly_interest_rate', 'member_code', 'full_name',
+          'status', 'join_date', 'withdrawal_date', 'phone_masked', 'prior_year_shares',
+          'cycle_shares', 'total_shares', 'share_capital_cents', 'shares_months_score',
+          'monthly_shares', 'meets_min_compliance', 'principal_balance_cents',
+          'pending_interest_cents', 'total_debt_cents', 'pending_fines_cents',
+          'paid_fines_cents', 'indicative_min_loan_cents', 'indicative_max_loan_cents',
+          'frozen_on_withdrawal', 'opening_schedule', 'loan_schedules',
+          'share_purchases', 'loan_requests', 'loan_payments', 'attendance',
+          'liquidation', 'synced_at', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerUid', 'portal_id', 'content_hash', 'member_id', 'organization_name',
+          'organization_logo_url', 'cycle_year', 'cycle_status', 'share_value_cents',
+          'monthly_min_shares', 'monthly_interest_rate', 'member_code', 'full_name',
+          'status', 'join_date', 'withdrawal_date', 'phone_masked', 'prior_year_shares',
+          'cycle_shares', 'total_shares', 'share_capital_cents', 'shares_months_score',
+          'monthly_shares', 'meets_min_compliance', 'principal_balance_cents',
+          'pending_interest_cents', 'total_debt_cents', 'pending_fines_cents',
+          'paid_fines_cents', 'indicative_min_loan_cents', 'indicative_max_loan_cents',
+          'frozen_on_withdrawal', 'opening_schedule', 'loan_schedules',
+          'share_purchases', 'loan_requests', 'loan_payments', 'attendance',
+          'liquidation', 'portal_visibility', 'synced_at', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidStr(data.ownerUid, 1, 128) &&
+        isValidPortalId(data.portal_id) &&
+        isValidStr(data.content_hash, 1, 128) &&
+        data.member_id is number &&
+        isValidStr(data.organization_name, 1, 120) &&
+        isValidStr(data.organization_logo_url, 0, 300) &&
+        data.cycle_year is number &&
+        data.cycle_status in ['abierto', 'cerrado'] &&
+        data.share_value_cents is number &&
+        data.monthly_min_shares is number &&
+        data.monthly_interest_rate is number &&
+        isValidStr(data.member_code, 1, 30) &&
+        isValidStr(data.full_name, 1, 200) &&
+        data.status in ['activo', 'retiro_solicitado', 'retirado_sin_deuda', 'retirado_con_deuda'] &&
+        isValidStr(data.join_date, 1, 20) &&
+        (data.withdrawal_date == null || isValidStr(data.withdrawal_date, 0, 20)) &&
+        isValidStr(data.phone_masked, 1, 30) &&
+        data.prior_year_shares is number &&
+        data.cycle_shares is number &&
+        data.total_shares is number &&
+        data.share_capital_cents is number &&
+        data.shares_months_score is number &&
+        data.monthly_shares is map && data.monthly_shares.size() <= 12 &&
+        data.meets_min_compliance is bool &&
+        data.principal_balance_cents is number &&
+        data.pending_interest_cents is number &&
+        data.total_debt_cents is number &&
+        data.pending_fines_cents is number &&
+        data.paid_fines_cents is number &&
+        data.indicative_min_loan_cents is number &&
+        data.indicative_max_loan_cents is number &&
+        data.frozen_on_withdrawal is bool &&
+        data.opening_schedule is list && data.opening_schedule.size() <= 36 && (data.opening_schedule.size() == 0 || data.opening_schedule[0] is map) &&
+        data.loan_schedules is list && data.loan_schedules.size() <= 50 && (data.loan_schedules.size() == 0 || data.loan_schedules[0] is map) &&
+        data.share_purchases is list && data.share_purchases.size() <= 100 && (data.share_purchases.size() == 0 || data.share_purchases[0] is map) &&
+        data.loan_requests is list && data.loan_requests.size() <= 100 && (data.loan_requests.size() == 0 || data.loan_requests[0] is map) &&
+        data.loan_payments is list && data.loan_payments.size() <= 200 && (data.loan_payments.size() == 0 || data.loan_payments[0] is map) &&
+        data.attendance is list && data.attendance.size() <= 24 && (data.attendance.size() == 0 || data.attendance[0] is map) &&
+        (data.liquidation == null || data.liquidation is map) &&
+        (!('portal_visibility' in data) || isValidPortalVisibility(data.portal_visibility)) &&
+        isValidStr(data.synced_at, 1, 40);
+    }
+
+    // --- Validation Blueprints ---
+    function isValidOrganization(data) {
+      return data.keys().hasAll([
+          'ownerUid', 'id', 'name', 'ruc_or_code', 'location', 'share_value_cents',
+          'monthly_min_shares', 'initial_min_shares', 'monthly_interest_rate',
+          'absence_fine_cents', 'default_dieta_cents', 'current_cycle_year',
+          'logo_url', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerUid', 'id', 'name', 'ruc_or_code', 'location', 'share_value_cents',
+          'monthly_min_shares', 'initial_min_shares', 'monthly_interest_rate',
+          'absence_fine_cents', 'default_dieta_cents', 'current_cycle_year',
+          'logo_url', 'portal_visibility', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidStr(data.ownerUid, 1, 128) &&
+        data.id is number &&
+        isValidStr(data.name, 1, 120) &&
+        isValidStr(data.ruc_or_code, 1, 40) &&
+        isValidStr(data.location, 0, 120) &&
+        data.share_value_cents is number && data.share_value_cents >= 100 &&
+        data.monthly_min_shares is number && data.monthly_min_shares > 0 &&
+        data.initial_min_shares is number && data.initial_min_shares >= 0 &&
+        data.monthly_interest_rate is number && data.monthly_interest_rate >= 0 &&
+        data.absence_fine_cents is number && data.absence_fine_cents >= 0 &&
+        data.default_dieta_cents is number && data.default_dieta_cents >= 0 &&
+        data.current_cycle_year is number &&
+        isValidStr(data.logo_url, 0, 300) &&
+        (!('portal_visibility' in data) || isValidPortalVisibility(data.portal_visibility));
+    }
+
+    function isValidBoardUser(data) {
+      return data.keys().hasAll([
+          'ownerUid', 'id', 'username', 'password_hash', 'full_name',
+          'role', 'dni', 'phone', 'active', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerUid', 'id', 'username', 'password_hash', 'full_name',
+          'role', 'dni', 'phone', 'active', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidStr(data.ownerUid, 1, 128) &&
+        data.id is number &&
+        isValidStr(data.username, 2, 40) &&
+        isValidStr(data.password_hash, 10, 200) &&
+        isValidStr(data.full_name, 1, 120) &&
+        isValidRole(data.role) &&
+        isValidStr(data.dni, 0, 20) &&
+        isValidStr(data.phone, 0, 30) &&
+        data.active is number;
+    }
+
+    function isValidSession(data) {
+      return data.keys().hasAll([
+          'ownerUid', 'user_id', 'full_name', 'role', 'username',
+          'device_id', 'device_label', 'created_at_iso', 'last_seen_at_iso',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerUid', 'user_id', 'full_name', 'role', 'username',
+          'device_id', 'device_label', 'created_at_iso', 'last_seen_at_iso',
+          'createdAt', 'updatedAt'
+        ]) &&
+        isValidStr(data.ownerUid, 1, 128) &&
+        data.user_id is number &&
+        isValidStr(data.full_name, 1, 120) &&
+        isValidRole(data.role) &&
+        isValidStr(data.username, 2, 40) &&
+        isValidStr(data.device_id, 1, 80) &&
+        isValidStr(data.device_label, 1, 80) &&
+        isValidStr(data.created_at_iso, 1, 40) &&
+        isValidStr(data.last_seen_at_iso, 1, 40);
+    }
+
+    function isValidCycle(data) {
+      return data.keys().hasAll([
+          'ownerUid', 'id', 'year', 'opening_cash_cents', 'status',
+          'carry_over_from_cycle_id', 'president_approved', 'treasurer_approved',
+          'secretary_approved', 'offline_agreement_note', 'closed_at',
+          'net_profit_cents', 'gift_reserve_cents', 'admin_reserve_cents',
+          'distributable_profit_cents', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerUid', 'id', 'year', 'opening_cash_cents', 'status',
+          'carry_over_from_cycle_id', 'president_approved', 'treasurer_approved',
+          'secretary_approved', 'offline_agreement_note', 'closed_at',
+          'net_profit_cents', 'gift_reserve_cents', 'admin_reserve_cents',
+          'distributable_profit_cents', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidStr(data.ownerUid, 1, 128) &&
+        data.id is number &&
+        data.year is number &&
+        data.opening_cash_cents is number &&
+        data.status in ['abierto', 'cerrado'] &&
+        (data.carry_over_from_cycle_id == null || data.carry_over_from_cycle_id is number) &&
+        data.president_approved is number &&
+        data.treasurer_approved is number &&
+        data.secretary_approved is number &&
+        (data.offline_agreement_note == null || isValidStr(data.offline_agreement_note, 0, 500)) &&
+        (data.closed_at == null || isValidStr(data.closed_at, 0, 40)) &&
+        data.net_profit_cents is number &&
+        data.gift_reserve_cents is number &&
+        data.admin_reserve_cents is number &&
+        data.distributable_profit_cents is number;
+    }
+
+    function isValidMember(data) {
+      return data.keys().hasAll([
+          'ownerUid', 'id', 'code', 'first_names', 'last_names', 'dni', 'phone',
+          'address', 'request_date', 'approval_date', 'approved_by', 'join_date',
+          'status', 'withdrawal_date', 'observations', 'created_by_name',
+          'device_label', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerUid', 'id', 'code', 'first_names', 'last_names', 'dni', 'phone',
+          'address', 'request_date', 'approval_date', 'approved_by', 'join_date',
+          'status', 'withdrawal_date', 'observations', 'created_by_name',
+          'device_label', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidStr(data.ownerUid, 1, 128) &&
+        data.id is number &&
+        isValidStr(data.code, 1, 30) &&
+        isValidStr(data.first_names, 1, 100) &&
+        isValidStr(data.last_names, 1, 100) &&
+        isValidStr(data.dni, 1, 20) &&
+        isValidStr(data.phone, 0, 30) &&
+        isValidStr(data.address, 0, 200) &&
+        isValidStr(data.request_date, 1, 20) &&
+        isValidStr(data.approval_date, 1, 20) &&
+        isValidStr(data.approved_by, 1, 120) &&
+        isValidStr(data.join_date, 1, 20) &&
+        data.status in ['activo', 'retiro_solicitado', 'retirado_sin_deuda', 'retirado_con_deuda'] &&
+        (data.withdrawal_date == null || isValidStr(data.withdrawal_date, 0, 20)) &&
+        isValidStr(data.observations, 0, 500) &&
+        isValidStr(data.created_by_name, 1, 120) &&
+        isValidStr(data.device_label, 1, 80);
+    }
+
+    function isValidSharePurchase(data) {
+      return data.keys().hasAll([
+          'ownerUid', 'id', 'member_id', 'cycle_year', 'month', 'quantity',
+          'unit_value_cents', 'total_cents', 'operation_date', 'payment_method',
+          'observations', 'is_initial_incorporation', 'created_by_user_id',
+          'created_by_name', 'created_by_role', 'device_id', 'device_label',
+          'created_at', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerUid', 'id', 'member_id', 'cycle_year', 'month', 'quantity',
+          'unit_value_cents', 'total_cents', 'operation_date', 'payment_method',
+          'observations', 'is_initial_incorporation', 'created_by_user_id',
+          'created_by_name', 'created_by_role', 'device_id', 'device_label',
+          'created_at', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidStr(data.ownerUid, 1, 128) &&
+        data.id is number &&
+        data.member_id is number &&
+        data.cycle_year is number &&
+        data.month is number && data.month >= 1 && data.month <= 12 &&
+        data.quantity is number && data.quantity >= 0 &&
+        data.unit_value_cents is number && data.unit_value_cents >= 0 &&
+        data.total_cents is number && data.total_cents >= 0 &&
+        isValidStr(data.operation_date, 1, 20) &&
+        isValidPaymentMethod(data.payment_method) &&
+        isValidStr(data.observations, 0, 400) &&
+        data.is_initial_incorporation is number &&
+        data.created_by_user_id is number &&
+        isValidStr(data.created_by_name, 1, 120) &&
+        isValidRole(data.created_by_role) &&
+        isValidStr(data.device_id, 1, 80) &&
+        isValidStr(data.device_label, 1, 80) &&
+        isValidStr(data.created_at, 1, 40);
+    }
+
+    function isValidLoanAccount(data) {
+      return data.keys().hasAll([
+          'ownerUid', 'id', 'member_id', 'principal_balance_cents',
+          'interest_bearing_principal_cents', 'pending_disbursement_principal_cents',
+          'pending_interest_cents', 'total_disbursed_cycle_cents',
+          'total_principal_paid_cycle_cents', 'total_interest_accrued_cycle_cents',
+          'total_interest_paid_cycle_cents', 'frozen_on_withdrawal',
+          'frozen_date', 'last_interest_month_key', 'updated_at',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerUid', 'id', 'member_id', 'principal_balance_cents',
+          'interest_bearing_principal_cents', 'pending_disbursement_principal_cents',
+          'pending_interest_cents', 'total_disbursed_cycle_cents',
+          'total_principal_paid_cycle_cents', 'total_interest_accrued_cycle_cents',
+          'total_interest_paid_cycle_cents', 'frozen_on_withdrawal',
+          'frozen_date', 'last_interest_month_key', 'updated_at',
+          'createdAt', 'updatedAt'
+        ]) &&
+        isValidStr(data.ownerUid, 1, 128) &&
+        data.id is number &&
+        data.member_id is number &&
+        data.principal_balance_cents is number &&
+        data.interest_bearing_principal_cents is number &&
+        data.pending_disbursement_principal_cents is number &&
+        data.pending_interest_cents is number &&
+        data.total_disbursed_cycle_cents is number &&
+        data.total_principal_paid_cycle_cents is number &&
+        data.total_interest_accrued_cycle_cents is number &&
+        data.total_interest_paid_cycle_cents is number &&
+        data.frozen_on_withdrawal is number &&
+        (data.frozen_date == null || isValidStr(data.frozen_date, 0, 20)) &&
+        (data.last_interest_month_key == null || isValidStr(data.last_interest_month_key, 0, 20)) &&
+        isValidStr(data.updated_at, 1, 40);
+    }
+
+    function isValidLoanRequest(data) {
+      return data.keys().hasAll([
+          'ownerUid', 'id', 'member_id', 'cycle_year', 'month', 'requested_cents',
+          'approved_cents', 'term_months', 'purpose', 'credit_evaluation_note',
+          'indicative_capacity_cents', 'vote_presidente', 'vote_tesorero',
+          'vote_secretario', 'status', 'digital_confirmation_code', 'disbursed_at',
+          'disbursed_by_name', 'payment_method', 'created_by_name', 'device_label',
+          'created_at', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerUid', 'id', 'member_id', 'cycle_year', 'month', 'requested_cents',
+          'approved_cents', 'term_months', 'purpose', 'credit_evaluation_note',
+          'indicative_capacity_cents', 'vote_presidente', 'vote_tesorero',
+          'vote_secretario', 'status', 'digital_confirmation_code', 'disbursed_at',
+          'disbursed_by_name', 'payment_method', 'created_by_name', 'device_label',
+          'created_at', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidStr(data.ownerUid, 1, 128) &&
+        data.id is number &&
+        data.member_id is number &&
+        data.cycle_year is number &&
+        data.month is number && data.month >= 1 && data.month <= 12 &&
+        data.requested_cents is number && data.requested_cents > 0 &&
+        data.approved_cents is number && data.approved_cents >= 0 &&
+        data.term_months is number && data.term_months >= 1 && data.term_months <= 12 &&
+        isValidStr(data.purpose, 0, 300) &&
+        isValidStr(data.credit_evaluation_note, 0, 400) &&
+        data.indicative_capacity_cents is number &&
+        (data.vote_presidente == null || data.vote_presidente is number) &&
+        (data.vote_tesorero == null || data.vote_tesorero is number) &&
+        (data.vote_secretario == null || data.vote_secretario is number) &&
+        data.status in ['solicitado', 'aprobado', 'rechazado', 'desembolsado'] &&
+        isValidStr(data.digital_confirmation_code, 0, 40) &&
+        (data.disbursed_at == null || isValidStr(data.disbursed_at, 0, 30)) &&
+        (data.disbursed_by_name == null || isValidStr(data.disbursed_by_name, 0, 120)) &&
+        isValidPaymentMethod(data.payment_method) &&
+        isValidStr(data.created_by_name, 1, 120) &&
+        isValidStr(data.device_label, 1, 80) &&
+        isValidStr(data.created_at, 1, 40);
+    }
+
+    function isValidLoanPayment(data) {
+      return data.keys().hasAll([
+          'ownerUid', 'id', 'member_id', 'cycle_year', 'month', 'amount_cents',
+          'applied_to_interest_cents', 'applied_to_principal_cents',
+          'remaining_principal_cents', 'remaining_interest_cents', 'payment_date',
+          'payment_method', 'operation_number', 'observations', 'created_by_name',
+          'device_label', 'created_at', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerUid', 'id', 'member_id', 'cycle_year', 'month', 'amount_cents',
+          'applied_to_interest_cents', 'applied_to_principal_cents',
+          'remaining_principal_cents', 'remaining_interest_cents', 'payment_date',
+          'payment_method', 'operation_number', 'observations', 'created_by_name',
+          'device_label', 'created_at', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidStr(data.ownerUid, 1, 128) &&
+        data.id is number &&
+        data.member_id is number &&
+        data.cycle_year is number &&
+        data.month is number && data.month >= 1 && data.month <= 12 &&
+        data.amount_cents is number && data.amount_cents > 0 &&
+        data.applied_to_interest_cents is number &&
+        data.applied_to_principal_cents is number &&
+        data.remaining_principal_cents is number &&
+        data.remaining_interest_cents is number &&
+        isValidStr(data.payment_date, 1, 20) &&
+        isValidPaymentMethod(data.payment_method) &&
+        isValidStr(data.operation_number, 0, 60) &&
+        isValidStr(data.observations, 0, 400) &&
+        isValidStr(data.created_by_name, 1, 120) &&
+        isValidStr(data.device_label, 1, 80) &&
+        isValidStr(data.created_at, 1, 40);
+    }
+
+    function isValidInterestAccrual(data) {
+      return data.keys().hasAll([
+          'ownerUid', 'id', 'member_id', 'cycle_year', 'month',
+          'base_principal_cents', 'accrued_cents', 'promoted_disbursement_cents',
+          'created_by_name', 'device_label', 'created_at', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerUid', 'id', 'member_id', 'cycle_year', 'month',
+          'base_principal_cents', 'accrued_cents', 'promoted_disbursement_cents',
+          'created_by_name', 'device_label', 'created_at', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidStr(data.ownerUid, 1, 128) &&
+        data.id is number &&
+        data.member_id is number &&
+        data.cycle_year is number &&
+        data.month is number &&
+        data.base_principal_cents is number &&
+        data.accrued_cents is number &&
+        data.promoted_disbursement_cents is number &&
+        isValidStr(data.created_by_name, 1, 120) &&
+        isValidStr(data.device_label, 1, 80) &&
+        isValidStr(data.created_at, 1, 40);
+    }
+
+    function isValidMeeting(data) {
+      return data.keys().hasAll([
+          'ownerUid', 'id', 'cycle_year', 'month', 'meeting_date', 'status',
+          'agenda_notes', 'president_approved', 'treasurer_approved',
+          'secretary_approved', 'closed_at', 'needs_review', 'offline_recorded',
+          'created_by_name', 'device_label', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerUid', 'id', 'cycle_year', 'month', 'meeting_date', 'status',
+          'agenda_notes', 'president_approved', 'treasurer_approved',
+          'secretary_approved', 'closed_at', 'needs_review', 'offline_recorded',
+          'created_by_name', 'device_label', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidStr(data.ownerUid, 1, 128) &&
+        data.id is number &&
+        data.cycle_year is number &&
+        data.month is number && data.month >= 1 && data.month <= 12 &&
+        isValidStr(data.meeting_date, 1, 20) &&
+        data.status in ['abierta', 'cerrada'] &&
+        isValidStr(data.agenda_notes, 0, 500) &&
+        data.president_approved is number &&
+        data.treasurer_approved is number &&
+        data.secretary_approved is number &&
+        (data.closed_at == null || isValidStr(data.closed_at, 0, 40)) &&
+        data.needs_review is number &&
+        data.offline_recorded is number &&
+        isValidStr(data.created_by_name, 1, 120) &&
+        isValidStr(data.device_label, 1, 80);
+    }
+
+    function isValidTreasurerCount(data) {
+      return data.keys().hasAll([
+          'ownerUid', 'id', 'meeting_id', 'cycle_year', 'month',
+          'shares_in_cents', 'principal_in_cents', 'interest_in_cents',
+          'fines_in_cents', 'disbursements_out_cents', 'expenses_dietas_out_cents',
+          'physical_cash_counted_cents', 'digital_bank_balance_cents', 'notes',
+          'recorded_by_name', 'device_label', 'updated_at', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerUid', 'id', 'meeting_id', 'cycle_year', 'month',
+          'shares_in_cents', 'principal_in_cents', 'interest_in_cents',
+          'fines_in_cents', 'disbursements_out_cents', 'expenses_dietas_out_cents',
+          'physical_cash_counted_cents', 'digital_bank_balance_cents', 'notes',
+          'recorded_by_name', 'device_label', 'updated_at', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidStr(data.ownerUid, 1, 128) &&
+        data.id is number &&
+        data.meeting_id is number &&
+        data.cycle_year is number &&
+        data.month is number &&
+        data.shares_in_cents is number &&
+        data.principal_in_cents is number &&
+        data.interest_in_cents is number &&
+        data.fines_in_cents is number &&
+        data.disbursements_out_cents is number &&
+        data.expenses_dietas_out_cents is number &&
+        data.physical_cash_counted_cents is number &&
+        data.digital_bank_balance_cents is number &&
+        isValidStr(data.notes, 0, 500) &&
+        isValidStr(data.recorded_by_name, 1, 120) &&
+        isValidStr(data.device_label, 1, 80) &&
+        isValidStr(data.updated_at, 1, 40);
+    }
+
+    function isValidAttendance(data) {
+      return data.keys().hasAll([
+          'ownerUid', 'id', 'meeting_id', 'member_id', 'cycle_year', 'month',
+          'status', 'fine_cents', 'fine_paid', 'fine_paid_date',
+          'fine_payment_method', 'justification_reason', 'vote_presidente',
+          'vote_tesorero', 'vote_secretario', 'updated_by_name', 'device_label',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerUid', 'id', 'meeting_id', 'member_id', 'cycle_year', 'month',
+          'status', 'fine_cents', 'fine_paid', 'fine_paid_date',
+          'fine_payment_method', 'justification_reason', 'vote_presidente',
+          'vote_tesorero', 'vote_secretario', 'updated_by_name', 'device_label',
+          'createdAt', 'updatedAt'
+        ]) &&
+        isValidStr(data.ownerUid, 1, 128) &&
+        data.id is number &&
+        data.meeting_id is number &&
+        data.member_id is number &&
+        data.cycle_year is number &&
+        data.month is number &&
+        data.status in ['presente', 'ausente_injustificado', 'ausente_justificacion_pendiente', 'ausente_justificado'] &&
+        data.fine_cents is number &&
+        data.fine_paid is number &&
+        (data.fine_paid_date == null || isValidStr(data.fine_paid_date, 0, 20)) &&
+        (data.fine_payment_method == null || isValidPaymentMethod(data.fine_payment_method)) &&
+        isValidStr(data.justification_reason, 0, 400) &&
+        (data.vote_presidente == null || data.vote_presidente is number) &&
+        (data.vote_tesorero == null || data.vote_tesorero is number) &&
+        (data.vote_secretario == null || data.vote_secretario is number) &&
+        isValidStr(data.updated_by_name, 1, 120) &&
+        isValidStr(data.device_label, 1, 80);
+    }
+
+    function isValidDieta(data) {
+      return data.keys().hasAll([
+          'ownerUid', 'id', 'meeting_id', 'cycle_year', 'month', 'role',
+          'beneficiary_name', 'amount_cents', 'payment_method', 'paid_date',
+          'created_by_name', 'device_label', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerUid', 'id', 'meeting_id', 'cycle_year', 'month', 'role',
+          'beneficiary_name', 'amount_cents', 'payment_method', 'paid_date',
+          'created_by_name', 'device_label', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidStr(data.ownerUid, 1, 128) &&
+        data.id is number &&
+        data.meeting_id is number &&
+        data.cycle_year is number &&
+        data.month is number &&
+        isValidRole(data.role) &&
+        isValidStr(data.beneficiary_name, 0, 120) &&
+        data.amount_cents is number && data.amount_cents >= 0 &&
+        isValidPaymentMethod(data.payment_method) &&
+        isValidStr(data.paid_date, 1, 20) &&
+        isValidStr(data.created_by_name, 1, 120) &&
+        isValidStr(data.device_label, 1, 80);
+    }
+
+    function isValidExpense(data) {
+      return data.keys().hasAll([
+          'ownerUid', 'id', 'cycle_year', 'month', 'concept', 'category',
+          'amount_cents', 'expense_date', 'payment_method', 'voucher_number',
+          'vote_presidente', 'vote_tesorero', 'vote_secretario', 'status',
+          'created_by_name', 'device_label', 'created_at', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerUid', 'id', 'cycle_year', 'month', 'concept', 'category',
+          'amount_cents', 'expense_date', 'payment_method', 'voucher_number',
+          'vote_presidente', 'vote_tesorero', 'vote_secretario', 'status',
+          'created_by_name', 'device_label', 'created_at', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidStr(data.ownerUid, 1, 128) &&
+        data.id is number &&
+        data.cycle_year is number &&
+        data.month is number &&
+        isValidStr(data.concept, 1, 200) &&
+        isValidStr(data.category, 0, 80) &&
+        data.amount_cents is number && data.amount_cents > 0 &&
+        isValidStr(data.expense_date, 1, 20) &&
+        isValidPaymentMethod(data.payment_method) &&
+        isValidStr(data.voucher_number, 0, 60) &&
+        (data.vote_presidente == null || data.vote_presidente is number) &&
+        (data.vote_tesorero == null || data.vote_tesorero is number) &&
+        (data.vote_secretario == null || data.vote_secretario is number) &&
+        data.status in ['pendiente', 'aprobado', 'rechazado'] &&
+        isValidStr(data.created_by_name, 1, 120) &&
+        isValidStr(data.device_label, 1, 80) &&
+        isValidStr(data.created_at, 1, 40);
+    }
+
+    function isValidAgreement(data) {
+      return data.keys().hasAll([
+          'ownerUid', 'id', 'meeting_id', 'cycle_year', 'month', 'title',
+          'description', 'recorded_offline', 'created_by_name', 'device_label',
+          'created_at', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerUid', 'id', 'meeting_id', 'cycle_year', 'month', 'title',
+          'description', 'recorded_offline', 'created_by_name', 'device_label',
+          'created_at', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidStr(data.ownerUid, 1, 128) &&
+        data.id is number &&
+        data.meeting_id is number &&
+        data.cycle_year is number &&
+        data.month is number &&
+        isValidStr(data.title, 1, 180) &&
+        isValidStr(data.description, 1, 1000) &&
+        data.recorded_offline is number &&
+        isValidStr(data.created_by_name, 1, 120) &&
+        isValidStr(data.device_label, 1, 80) &&
+        isValidStr(data.created_at, 1, 40);
+    }
+
+    function isValidLiquidation(data) {
+      return data.keys().hasAll([
+          'ownerUid', 'id', 'cycle_year', 'member_id', 'total_shares',
+          'share_capital_cents', 'shares_months_score', 'participation_pct',
+          'profit_share_cents', 'pending_interest_deducted_cents',
+          'pending_principal_deducted_cents', 'net_payout_cents',
+          'carry_over_principal_debt_cents', 'carry_over_interest_debt_cents',
+          'status', 'payment_method', 'payment_date', 'operation_number',
+          'voucher_ref', 'paid_by_name', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerUid', 'id', 'cycle_year', 'member_id', 'total_shares',
+          'share_capital_cents', 'shares_months_score', 'participation_pct',
+          'profit_share_cents', 'pending_interest_deducted_cents',
+          'pending_principal_deducted_cents', 'net_payout_cents',
+          'carry_over_principal_debt_cents', 'carry_over_interest_debt_cents',
+          'status', 'payment_method', 'payment_date', 'operation_number',
+          'voucher_ref', 'paid_by_name', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidStr(data.ownerUid, 1, 128) &&
+        data.id is number &&
+        data.cycle_year is number &&
+        data.member_id is number &&
+        data.total_shares is number &&
+        data.share_capital_cents is number &&
+        data.shares_months_score is number &&
+        data.participation_pct is number &&
+        data.profit_share_cents is number &&
+        data.pending_interest_deducted_cents is number &&
+        data.pending_principal_deducted_cents is number &&
+        data.net_payout_cents is number &&
+        data.carry_over_principal_debt_cents is number &&
+        data.carry_over_interest_debt_cents is number &&
+        data.status in ['calculada', 'aprobada', 'pendiente', 'pagada'] &&
+        (data.payment_method == null || isValidPaymentMethod(data.payment_method)) &&
+        (data.payment_date == null || isValidStr(data.payment_date, 0, 20)) &&
+        (data.operation_number == null || isValidStr(data.operation_number, 0, 60)) &&
+        (data.voucher_ref == null || isValidStr(data.voucher_ref, 0, 60)) &&
+        (data.paid_by_name == null || isValidStr(data.paid_by_name, 0, 120));
+    }
+
+    function isValidEarlyWithdrawal(data) {
+      return data.keys().hasAll([
+          'ownerUid', 'id', 'member_id', 'cycle_year', 'month', 'withdrawal_date',
+          'share_capital_cents', 'pending_interest_deducted_cents',
+          'pending_principal_deducted_cents', 'net_payout_cents',
+          'remaining_frozen_debt_cents', 'payment_method', 'notes',
+          'created_by_name', 'device_label', 'created_at', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerUid', 'id', 'member_id', 'cycle_year', 'month', 'withdrawal_date',
+          'share_capital_cents', 'pending_interest_deducted_cents',
+          'pending_principal_deducted_cents', 'net_payout_cents',
+          'remaining_frozen_debt_cents', 'payment_method', 'notes',
+          'created_by_name', 'device_label', 'created_at', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidStr(data.ownerUid, 1, 128) &&
+        data.id is number &&
+        data.member_id is number &&
+        data.cycle_year is number &&
+        data.month is number &&
+        isValidStr(data.withdrawal_date, 1, 20) &&
+        data.share_capital_cents is number &&
+        data.pending_interest_deducted_cents is number &&
+        data.pending_principal_deducted_cents is number &&
+        data.net_payout_cents is number &&
+        data.remaining_frozen_debt_cents is number &&
+        isValidPaymentMethod(data.payment_method) &&
+        isValidStr(data.notes, 0, 400) &&
+        isValidStr(data.created_by_name, 1, 120) &&
+        isValidStr(data.device_label, 1, 80) &&
+        isValidStr(data.created_at, 1, 40);
+    }
+
+    function isValidAuditCorrection(data) {
+      return data.keys().hasAll([
+          'ownerUid', 'id', 'operation_type', 'operation_id', 'cycle_year', 'month',
+          'previous_value', 'new_value', 'reason', 'affected_balances_summary',
+          'user_id', 'user_name', 'user_role', 'device_id', 'device_label',
+          'created_at', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerUid', 'id', 'operation_type', 'operation_id', 'cycle_year', 'month',
+          'previous_value', 'new_value', 'reason', 'affected_balances_summary',
+          'user_id', 'user_name', 'user_role', 'device_id', 'device_label',
+          'created_at', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidStr(data.ownerUid, 1, 128) &&
+        data.id is number &&
+        isValidStr(data.operation_type, 1, 50) &&
+        data.operation_id is number &&
+        data.cycle_year is number &&
+        data.month is number &&
+        isValidStr(data.previous_value, 1, 200) &&
+        isValidStr(data.new_value, 1, 200) &&
+        isValidStr(data.reason, 1, 400) &&
+        isValidStr(data.affected_balances_summary, 1, 300) &&
+        data.user_id is number &&
+        isValidStr(data.user_name, 1, 120) &&
+        isValidRole(data.user_role) &&
+        isValidStr(data.device_id, 1, 80) &&
+        isValidStr(data.device_label, 1, 80) &&
+        isValidStr(data.created_at, 1, 40);
+    }
+
+    // --- Organization Root ---
+    match /organizations/{orgId} {
+      allow get: if isEmailVerified() && isValidId(orgId) && (orgId == request.auth.uid || isAdmin());
+      allow list: if isEmailVerified() && existing().ownerUid == request.auth.uid;
+      allow create: if isEmailVerified() &&
+        isValidId(orgId) &&
+        isValidOrganization(incoming()) &&
+        isValidTimestampsCreate(incoming()) &&
+        incoming().ownerUid == request.auth.uid &&
+        orgId == request.auth.uid;
+      allow update: if isEmailVerified() &&
+        isValidId(orgId) &&
+        isValidOrganization(incoming()) &&
+        isValidTimestampsUpdate(incoming()) &&
+        (existing().ownerUid == request.auth.uid || isAdmin()) &&
+        (
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'name', 'ruc_or_code', 'location', 'share_value_cents',
+            'monthly_min_shares', 'initial_min_shares', 'monthly_interest_rate',
+            'absence_fine_cents', 'default_dieta_cents', 'current_cycle_year',
+            'logo_url', 'updatedAt'
+          ]) ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['portal_visibility', 'updatedAt'])
+        );
+      allow delete: if false;
+
+      // --- Board Users ---
+      match /board_users/{userId} {
+        allow get: if isEmailVerified() && isValidId(userId) && existing().ownerUid == request.auth.uid;
+        allow list: if isEmailVerified() && existing().ownerUid == request.auth.uid;
+        allow create: if isEmailVerified() &&
+          isValidId(userId) &&
+          isValidBoardUser(incoming()) &&
+          isValidTimestampsCreate(incoming()) &&
+          incoming().ownerUid == request.auth.uid &&
+          isOrgOwner(orgId);
+        allow update: if isEmailVerified() &&
+          isValidId(userId) &&
+          isValidBoardUser(incoming()) &&
+          isValidTimestampsUpdate(incoming()) &&
+          (isOrgOwner(orgId) || isAdmin()) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['full_name', 'phone', 'password_hash', 'active', 'updatedAt']);
+        allow delete: if false;
+      }
+
+      // --- Device Sessions ---
+      match /sessions/{sessionId} {
+        allow get: if isEmailVerified() &&
+          isValidId(sessionId) &&
+          ((resource == null && orgId == request.auth.uid) || (resource != null && existing().ownerUid == request.auth.uid));
+        allow list: if isEmailVerified() && existing().ownerUid == request.auth.uid;
+        allow create: if isEmailVerified() &&
+          isValidId(sessionId) &&
+          isValidSession(incoming()) &&
+          isValidTimestampsCreate(incoming()) &&
+          incoming().ownerUid == request.auth.uid &&
+          isOrgOwner(orgId);
+        allow update: if isEmailVerified() &&
+          isValidId(sessionId) &&
+          isValidSession(incoming()) &&
+          isValidTimestampsUpdate(incoming()) &&
+          isOrgOwner(orgId) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['user_id', 'full_name', 'role', 'username', 'device_label', 'last_seen_at_iso', 'updatedAt']);
+        allow delete: if isEmailVerified() && isValidId(sessionId) && isOrgOwner(orgId) && existing().ownerUid == request.auth.uid;
+      }
+
+      // --- Annual Cycles ---
+      match /cycles/{cycleId} {
+        allow get: if isEmailVerified() && isValidId(cycleId) && existing().ownerUid == request.auth.uid;
+        allow list: if isEmailVerified() && existing().ownerUid == request.auth.uid;
+        allow create: if isEmailVerified() &&
+          isValidId(cycleId) &&
+          isValidCycle(incoming()) &&
+          isValidTimestampsCreate(incoming()) &&
+          incoming().ownerUid == request.auth.uid &&
+          isOrgOwner(orgId);
+        allow update: if isEmailVerified() &&
+          isValidId(cycleId) &&
+          isValidCycle(incoming()) &&
+          isValidTimestampsUpdate(incoming()) &&
+          (isOrgOwner(orgId) || isAdmin()) &&
+          (existing().status != 'cerrado' || isAdmin()) &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'status', 'president_approved', 'treasurer_approved', 'secretary_approved',
+            'offline_agreement_note', 'closed_at', 'net_profit_cents',
+            'gift_reserve_cents', 'admin_reserve_cents', 'distributable_profit_cents',
+            'updatedAt'
+          ]);
+        allow delete: if isEmailVerified() && isValidId(cycleId) && isOrgOwner(orgId) && existing().ownerUid == request.auth.uid;
+      }
+
+      // --- Members ---
+      match /members/{memberId} {
+        allow get: if isEmailVerified() && isValidId(memberId) && existing().ownerUid == request.auth.uid;
+        allow list: if isEmailVerified() && existing().ownerUid == request.auth.uid;
+        allow create: if isEmailVerified() &&
+          isValidId(memberId) &&
+          isValidMember(incoming()) &&
+          isValidTimestampsCreate(incoming()) &&
+          incoming().ownerUid == request.auth.uid &&
+          isOrgOwner(orgId);
+        allow update: if isEmailVerified() &&
+          isValidId(memberId) &&
+          isValidMember(incoming()) &&
+          isValidTimestampsUpdate(incoming()) &&
+          (isOrgOwner(orgId) || isAdmin()) &&
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'code', 'first_names', 'last_names', 'dni', 'phone', 'address',
+              'request_date', 'approval_date', 'approved_by', 'join_date',
+              'observations', 'updatedAt'
+            ]) ||
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'withdrawal_date', 'updatedAt'])
+          );
+        allow delete: if isEmailVerified() && isValidId(memberId) && isOrgOwner(orgId) && existing().ownerUid == request.auth.uid;
+      }
+
+      // --- Share Purchases ---
+      match /share_purchases/{purchaseId} {
+        allow get: if isEmailVerified() && isValidId(purchaseId) && existing().ownerUid == request.auth.uid;
+        allow list: if isEmailVerified() && existing().ownerUid == request.auth.uid;
+        allow create: if isEmailVerified() &&
+          isValidId(purchaseId) &&
+          isValidSharePurchase(incoming()) &&
+          isValidTimestampsCreate(incoming()) &&
+          incoming().ownerUid == request.auth.uid &&
+          isOrgOwner(orgId);
+        allow update: if isEmailVerified() &&
+          isValidId(purchaseId) &&
+          isValidSharePurchase(incoming()) &&
+          isValidTimestampsUpdate(incoming()) &&
+          (isOrgOwner(orgId) || isAdmin()) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['quantity', 'total_cents', 'month', 'operation_date', 'updatedAt']);
+        allow delete: if isEmailVerified() && isValidId(purchaseId) && isOrgOwner(orgId) && existing().ownerUid == request.auth.uid;
+      }
+
+      // --- Loan Accounts ---
+      match /loan_accounts/{accountId} {
+        allow get: if isEmailVerified() && isValidId(accountId) && existing().ownerUid == request.auth.uid;
+        allow list: if isEmailVerified() && existing().ownerUid == request.auth.uid;
+        allow create: if isEmailVerified() &&
+          isValidId(accountId) &&
+          isValidLoanAccount(incoming()) &&
+          isValidTimestampsCreate(incoming()) &&
+          incoming().ownerUid == request.auth.uid &&
+          isOrgOwner(orgId);
+        allow update: if isEmailVerified() &&
+          isValidId(accountId) &&
+          isValidLoanAccount(incoming()) &&
+          isValidTimestampsUpdate(incoming()) &&
+          (isOrgOwner(orgId) || isAdmin()) &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'principal_balance_cents', 'interest_bearing_principal_cents',
+            'pending_disbursement_principal_cents', 'pending_interest_cents',
+            'total_disbursed_cycle_cents', 'total_principal_paid_cycle_cents',
+            'total_interest_accrued_cycle_cents', 'total_interest_paid_cycle_cents',
+            'frozen_on_withdrawal', 'frozen_date', 'last_interest_month_key',
+            'updated_at', 'updatedAt'
+          ]);
+        allow delete: if isEmailVerified() && isValidId(accountId) && isOrgOwner(orgId) && existing().ownerUid == request.auth.uid;
+      }
+
+      // --- Loan Requests ---
+      match /loan_requests/{requestId} {
+        allow get: if isEmailVerified() && isValidId(requestId) && existing().ownerUid == request.auth.uid;
+        allow list: if isEmailVerified() && existing().ownerUid == request.auth.uid;
+        allow create: if isEmailVerified() &&
+          isValidId(requestId) &&
+          isValidLoanRequest(incoming()) &&
+          isValidTimestampsCreate(incoming()) &&
+          incoming().ownerUid == request.auth.uid &&
+          isOrgOwner(orgId);
+        allow update: if isEmailVerified() &&
+          isValidId(requestId) &&
+          isValidLoanRequest(incoming()) &&
+          isValidTimestampsUpdate(incoming()) &&
+          (isOrgOwner(orgId) || isAdmin()) &&
+          (
+            (
+              (existing().status != 'desembolsado' || isAdmin()) &&
+              (
+                incoming().diff(existing()).affectedKeys().hasOnly(['vote_presidente', 'vote_tesorero', 'vote_secretario', 'approved_cents', 'status', 'updatedAt']) ||
+                incoming().diff(existing()).affectedKeys().hasOnly(['status', 'disbursed_at', 'disbursed_by_name', 'payment_method', 'digital_confirmation_code', 'updatedAt']) ||
+                incoming().diff(existing()).affectedKeys().hasOnly(['vote_presidente', 'approved_cents', 'status', 'disbursed_at', 'disbursed_by_name', 'payment_method', 'digital_confirmation_code', 'updatedAt'])
+              )
+            ) ||
+            incoming().diff(existing()).affectedKeys().hasOnly(['term_months', 'updatedAt']) ||
+            incoming().diff(existing()).affectedKeys().hasOnly(['member_id', 'month', 'requested_cents', 'approved_cents', 'term_months', 'disbursed_at', 'purpose', 'updatedAt'])
+          );
+        allow delete: if isEmailVerified() && isValidId(requestId) && isOrgOwner(orgId) && existing().ownerUid == request.auth.uid;
+      }
+
+      // --- Loan Payments ---
+      match /loan_payments/{paymentId} {
+        allow get: if isEmailVerified() && isValidId(paymentId) && existing().ownerUid == request.auth.uid;
+        allow list: if isEmailVerified() && existing().ownerUid == request.auth.uid;
+        allow create: if isEmailVerified() &&
+          isValidId(paymentId) &&
+          isValidLoanPayment(incoming()) &&
+          isValidTimestampsCreate(incoming()) &&
+          incoming().ownerUid == request.auth.uid &&
+          isOrgOwner(orgId);
+        allow update: if isEmailVerified() &&
+          isValidId(paymentId) &&
+          isValidLoanPayment(incoming()) &&
+          isValidTimestampsUpdate(incoming()) &&
+          (isOrgOwner(orgId) || isAdmin()) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['amount_cents', 'month', 'payment_date', 'applied_to_interest_cents', 'applied_to_principal_cents', 'remaining_principal_cents', 'remaining_interest_cents', 'updatedAt']);
+        allow delete: if isEmailVerified() && isValidId(paymentId) && isOrgOwner(orgId) && existing().ownerUid == request.auth.uid;
+      }
+
+      // --- Interest Accruals (Append-only) ---
+      match /interest_accruals/{accrualId} {
+        allow get: if isEmailVerified() && isValidId(accrualId) && existing().ownerUid == request.auth.uid;
+        allow list: if isEmailVerified() && existing().ownerUid == request.auth.uid;
+        allow create: if isEmailVerified() &&
+          isValidId(accrualId) &&
+          isValidInterestAccrual(incoming()) &&
+          isValidTimestampsCreate(incoming()) &&
+          incoming().ownerUid == request.auth.uid &&
+          isOrgOwner(orgId);
+        allow update: if false;
+        allow delete: if isEmailVerified() && isValidId(accrualId) && isOrgOwner(orgId) && existing().ownerUid == request.auth.uid;
+      }
+
+      // --- Meetings ---
+      match /meetings/{meetingId} {
+        allow get: if isEmailVerified() && isValidId(meetingId) && existing().ownerUid == request.auth.uid;
+        allow list: if isEmailVerified() && existing().ownerUid == request.auth.uid;
+        allow create: if isEmailVerified() &&
+          isValidId(meetingId) &&
+          isValidMeeting(incoming()) &&
+          isValidTimestampsCreate(incoming()) &&
+          incoming().ownerUid == request.auth.uid &&
+          isOrgOwner(orgId);
+        allow update: if isEmailVerified() &&
+          isValidId(meetingId) &&
+          isValidMeeting(incoming()) &&
+          isValidTimestampsUpdate(incoming()) &&
+          (isOrgOwner(orgId) || isAdmin()) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['president_approved', 'treasurer_approved', 'secretary_approved', 'status', 'closed_at', 'needs_review', 'updatedAt']);
+        allow delete: if isEmailVerified() && isValidId(meetingId) && isOrgOwner(orgId) && existing().ownerUid == request.auth.uid;
+      }
+
+      // --- Treasurer Cash Counts ---
+      match /treasurer_counts/{countId} {
+        allow get: if isEmailVerified() && isValidId(countId) && existing().ownerUid == request.auth.uid;
+        allow list: if isEmailVerified() && existing().ownerUid == request.auth.uid;
+        allow create: if isEmailVerified() &&
+          isValidId(countId) &&
+          isValidTreasurerCount(incoming()) &&
+          isValidTimestampsCreate(incoming()) &&
+          incoming().ownerUid == request.auth.uid &&
+          isOrgOwner(orgId);
+        allow update: if isEmailVerified() &&
+          isValidId(countId) &&
+          isValidTreasurerCount(incoming()) &&
+          isValidTimestampsUpdate(incoming()) &&
+          (isOrgOwner(orgId) || isAdmin()) &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'shares_in_cents', 'principal_in_cents', 'interest_in_cents',
+            'fines_in_cents', 'disbursements_out_cents', 'expenses_dietas_out_cents',
+            'physical_cash_counted_cents', 'digital_bank_balance_cents', 'notes',
+            'recorded_by_name', 'device_label', 'updated_at', 'updatedAt'
+          ]);
+        allow delete: if isEmailVerified() && isValidId(countId) && isOrgOwner(orgId) && existing().ownerUid == request.auth.uid;
+      }
+
+      // --- Attendance ---
+      match /attendance/{attendanceId} {
+        allow get: if isEmailVerified() && isValidId(attendanceId) && existing().ownerUid == request.auth.uid;
+        allow list: if isEmailVerified() && existing().ownerUid == request.auth.uid;
+        allow create: if isEmailVerified() &&
+          isValidId(attendanceId) &&
+          isValidAttendance(incoming()) &&
+          isValidTimestampsCreate(incoming()) &&
+          incoming().ownerUid == request.auth.uid &&
+          isOrgOwner(orgId);
+        allow update: if isEmailVerified() &&
+          isValidId(attendanceId) &&
+          isValidAttendance(incoming()) &&
+          isValidTimestampsUpdate(incoming()) &&
+          (isOrgOwner(orgId) || isAdmin()) &&
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'fine_cents', 'justification_reason', 'updated_by_name', 'device_label', 'updatedAt']) ||
+            incoming().diff(existing()).affectedKeys().hasOnly(['vote_presidente', 'vote_tesorero', 'vote_secretario', 'status', 'fine_cents', 'updated_by_name', 'device_label', 'updatedAt']) ||
+            incoming().diff(existing()).affectedKeys().hasOnly(['fine_paid', 'fine_paid_date', 'fine_payment_method', 'updated_by_name', 'device_label', 'updatedAt'])
+          );
+        allow delete: if isEmailVerified() && isValidId(attendanceId) && isOrgOwner(orgId) && existing().ownerUid == request.auth.uid;
+      }
+
+      // --- Board Dietas ---
+      match /dietas/{dietaId} {
+        allow get: if isEmailVerified() && isValidId(dietaId) && existing().ownerUid == request.auth.uid;
+        allow list: if isEmailVerified() && existing().ownerUid == request.auth.uid;
+        allow create: if isEmailVerified() &&
+          isValidId(dietaId) &&
+          isValidDieta(incoming()) &&
+          isValidTimestampsCreate(incoming()) &&
+          incoming().ownerUid == request.auth.uid &&
+          isOrgOwner(orgId);
+        allow update: if isEmailVerified() &&
+          isValidId(dietaId) &&
+          isValidDieta(incoming()) &&
+          isValidTimestampsUpdate(incoming()) &&
+          (isOrgOwner(orgId) || isAdmin()) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['beneficiary_name', 'amount_cents', 'payment_method', 'paid_date', 'created_by_name', 'device_label', 'updatedAt']);
+        allow delete: if isEmailVerified() && isValidId(dietaId) && isOrgOwner(orgId) && existing().ownerUid == request.auth.uid;
+      }
+
+      // --- Occasional Expenses ---
+      match /expenses/{expenseId} {
+        allow get: if isEmailVerified() && isValidId(expenseId) && existing().ownerUid == request.auth.uid;
+        allow list: if isEmailVerified() && existing().ownerUid == request.auth.uid;
+        allow create: if isEmailVerified() &&
+          isValidId(expenseId) &&
+          isValidExpense(incoming()) &&
+          isValidTimestampsCreate(incoming()) &&
+          incoming().ownerUid == request.auth.uid &&
+          isOrgOwner(orgId);
+        allow update: if isEmailVerified() &&
+          isValidId(expenseId) &&
+          isValidExpense(incoming()) &&
+          isValidTimestampsUpdate(incoming()) &&
+          (isOrgOwner(orgId) || isAdmin()) &&
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly(['vote_presidente', 'vote_tesorero', 'vote_secretario', 'status', 'updatedAt']) ||
+            incoming().diff(existing()).affectedKeys().hasOnly(['amount_cents', 'updatedAt'])
+          );
+        allow delete: if isEmailVerified() && isValidId(expenseId) && isOrgOwner(orgId) && existing().ownerUid == request.auth.uid;
+      }
+
+      // --- Meeting Agreements (Append-only) ---
+      match /agreements/{agreementId} {
+        allow get: if isEmailVerified() && isValidId(agreementId) && existing().ownerUid == request.auth.uid;
+        allow list: if isEmailVerified() && existing().ownerUid == request.auth.uid;
+        allow create: if isEmailVerified() &&
+          isValidId(agreementId) &&
+          isValidAgreement(incoming()) &&
+          isValidTimestampsCreate(incoming()) &&
+          incoming().ownerUid == request.auth.uid &&
+          isOrgOwner(orgId);
+        allow update: if false;
+        allow delete: if isEmailVerified() && isValidId(agreementId) && isOrgOwner(orgId) && existing().ownerUid == request.auth.uid;
+      }
+
+      // --- Annual Liquidations ---
+      match /liquidations/{liquidationId} {
+        allow get: if isEmailVerified() && isValidId(liquidationId) && existing().ownerUid == request.auth.uid;
+        allow list: if isEmailVerified() && existing().ownerUid == request.auth.uid;
+        allow create: if isEmailVerified() &&
+          isValidId(liquidationId) &&
+          isValidLiquidation(incoming()) &&
+          isValidTimestampsCreate(incoming()) &&
+          incoming().ownerUid == request.auth.uid &&
+          isOrgOwner(orgId);
+        allow update: if isEmailVerified() &&
+          isValidId(liquidationId) &&
+          isValidLiquidation(incoming()) &&
+          isValidTimestampsUpdate(incoming()) &&
+          (isOrgOwner(orgId) || isAdmin()) &&
+          (existing().status != 'pagada' || isAdmin()) &&
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']) ||
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'payment_method', 'payment_date', 'operation_number', 'voucher_ref', 'paid_by_name', 'updatedAt'])
+          );
+        allow delete: if isEmailVerified() && isValidId(liquidationId) && isOrgOwner(orgId) && existing().ownerUid == request.auth.uid;
+      }
+
+      // --- Early Withdrawals (Append-only) ---
+      match /early_withdrawals/{withdrawalId} {
+        allow get: if isEmailVerified() && isValidId(withdrawalId) && existing().ownerUid == request.auth.uid;
+        allow list: if isEmailVerified() && existing().ownerUid == request.auth.uid;
+        allow create: if isEmailVerified() &&
+          isValidId(withdrawalId) &&
+          isValidEarlyWithdrawal(incoming()) &&
+          isValidTimestampsCreate(incoming()) &&
+          incoming().ownerUid == request.auth.uid &&
+          isOrgOwner(orgId);
+        allow update: if false;
+        allow delete: if isEmailVerified() && isValidId(withdrawalId) && isOrgOwner(orgId) && existing().ownerUid == request.auth.uid;
+      }
+
+      // --- Audit Corrections (Immutable Audit Log) ---
+      match /audit_corrections/{correctionId} {
+        allow get: if isEmailVerified() && isValidId(correctionId) && existing().ownerUid == request.auth.uid;
+        allow list: if isEmailVerified() && existing().ownerUid == request.auth.uid;
+        allow create: if isEmailVerified() &&
+          isValidId(correctionId) &&
+          isValidAuditCorrection(incoming()) &&
+          isValidTimestampsCreate(incoming()) &&
+          incoming().ownerUid == request.auth.uid &&
+          isOrgOwner(orgId);
+        allow update: if false;
+        allow delete: if isEmailVerified() && isValidId(correctionId) && isOrgOwner(orgId) && existing().ownerUid == request.auth.uid;
+      }
+    }
+
+    // --- Member Read-Only Portals (Keyed by SHA-256 of normalized phone; list restricted to org owner) ---
+    match /member_portals/{portalId} {
+      allow get: if isValidPortalId(portalId);
+      allow list: if isEmailVerified() && existing().ownerUid == request.auth.uid;
+      allow create: if isEmailVerified() &&
+        isValidPortalId(portalId) &&
+        isValidMemberPortal(incoming()) &&
+        isValidTimestampsCreate(incoming()) &&
+        incoming().ownerUid == request.auth.uid &&
+        incoming().portal_id == portalId &&
+        isOrgOwner(request.auth.uid);
+      allow update: if isEmailVerified() &&
+        isValidPortalId(portalId) &&
+        isValidMemberPortal(incoming()) &&
+        isValidTimestampsUpdate(incoming()) &&
+        incoming().portal_id == existing().portal_id &&
+        ((existing().ownerUid == request.auth.uid && isOrgOwner(existing().ownerUid)) || isAdmin()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'content_hash', 'member_id', 'organization_name', 'organization_logo_url',
+          'cycle_year', 'cycle_status', 'share_value_cents', 'monthly_min_shares',
+          'monthly_interest_rate', 'member_code', 'full_name', 'status', 'join_date',
+          'withdrawal_date', 'phone_masked', 'prior_year_shares', 'cycle_shares',
+          'total_shares', 'share_capital_cents', 'shares_months_score', 'monthly_shares',
+          'meets_min_compliance', 'principal_balance_cents', 'pending_interest_cents',
+          'total_debt_cents', 'pending_fines_cents', 'paid_fines_cents',
+          'indicative_min_loan_cents', 'indicative_max_loan_cents', 'frozen_on_withdrawal',
+          'opening_schedule', 'loan_schedules', 'share_purchases', 'loan_requests',
+          'loan_payments', 'attendance', 'liquidation', 'portal_visibility', 'synced_at', 'updatedAt'
+        ]);
+      allow delete: if isEmailVerified() && isValidPortalId(portalId) && (existing().ownerUid == request.auth.uid || isAdmin());
+    }
+  }
+}
